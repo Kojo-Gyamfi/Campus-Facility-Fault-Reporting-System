@@ -1,9 +1,10 @@
 "use client";
 
 // Self-registration (FR-01): creates the Firebase Authentication account, saves the name,
-// then asks the server to create the `users/{uid}` profile with the role "student".
+// then asks the server to create the `users/{uid}` profile with the role "student". Also
+// sends the verification email, which the student needs before submitting a report.
 
-import { createUserWithEmailAndPassword, updateProfile, type User } from "firebase/auth";
+import { createUserWithEmailAndPassword, sendEmailVerification, updateProfile, type User } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
@@ -93,6 +94,11 @@ export function RegisterForm() {
       setPhase("idle");
       return;
     }
+
+    // Not awaited: if it fails, the reports pages offer to send the email again.
+    sendEmailVerification(user).catch((error: unknown) => {
+      console.warn("[register] could not send the verification email:", error);
+    });
 
     try {
       await updateProfile(user, { displayName: cleanName });

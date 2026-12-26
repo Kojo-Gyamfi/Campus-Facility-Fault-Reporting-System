@@ -3,11 +3,12 @@ import {
   TECHNICIAN_HELD_STATUSES,
   allowedActions,
   canChange,
+  canSetPriority,
   needsAssignedTechnician,
   type Actor,
   type ReportState,
 } from "./statusRules";
-import { STATUSES, type Action, type Status } from "./types";
+import { PRIORITIES, STATUSES, type Action, type Status } from "./types";
 
 const reporter: Actor = { uid: "student-a", role: "student" };
 const otherStudent: Actor = { uid: "student-b", role: "student" };
@@ -114,6 +115,21 @@ describe("canChange: the rest of the lifecycle table", () => {
     expectRefused(canChange(report("assigned"), admin, { to: "assigned" }));
   });
 
+  it("AT-15 admin: in_progress back to assigned with a different technician is allowed", () => {
+    expectAllowed(canChange(report("in_progress"), admin, { to: "assigned", technicianId: "tech-2" }));
+  });
+
+  it("AT-16 in_progress to assigned with the same technician, or none, is refused", () => {
+    expectRefused(canChange(report("in_progress"), admin, { to: "assigned", technicianId: "tech-1" }));
+    expectRefused(canChange(report("in_progress"), admin, { to: "assigned" }));
+  });
+
+  it("only an admin can reassign a job in progress", () => {
+    for (const actor of [technician, otherTechnician, reporter, otherStudent]) {
+      expectRefused(canChange(report("in_progress"), actor, { to: "assigned", technicianId: "tech-2" }));
+    }
+  });
+
   it("only an admin can reassign", () => {
     expectRefused(canChange(report("assigned"), technician, { to: "assigned", technicianId: "tech-2" }));
     expectRefused(canChange(report("assigned"), reporter, { to: "assigned", technicianId: "tech-2" }));
@@ -199,7 +215,7 @@ describe("allowedActions for each role on each status", () => {
     in_progress: {
       reporter: [],
       otherStudent: [],
-      admin: [],
+      admin: ["assign"],
       technician: ["resolve"],
       otherTechnician: [],
     },
@@ -263,6 +279,28 @@ describe("allowedActions for each role on each status", () => {
           expect(decision, `${actor.uid} ${action} on ${status}`).toEqual({ allowed: true });
         }
       }
+    }
+  });
+});
+
+describe("canSetPriority", () => {
+  it("AT-17 an admin may change the priority only while a job is assigned or in progress", () => {
+    for (const status of STATUSES) {
+      const decision = canSetPriority({ status, priority: "low" }, admin, "high");
+      expect(decision.allowed, status).toBe(status === "assigned" || status === "in_progress");
+    }
+  });
+
+  it("nobody else may change it", () => {
+    for (const actor of [reporter, otherStudent, technician, otherTechnician]) {
+      expectRefused(canSetPriority({ status: "assigned", priority: "low" }, actor, "high"));
+    }
+  });
+
+  it("refuses the current priority, and ignores it when only asking whether a change is possible", () => {
+    for (const priority of PRIORITIES) {
+      expectRefused(canSetPriority({ status: "assigned", priority }, admin, priority));
+      expectAllowed(canSetPriority({ status: "assigned", priority }, admin));
     }
   });
 });

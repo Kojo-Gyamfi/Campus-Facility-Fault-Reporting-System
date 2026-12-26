@@ -26,4 +26,4 @@ Read `IMPLEMENTATION_PLAN.md` (section 0) and `README.md` before changing code. 
 - **Server-only modules** (`src/lib/firebase/admin.ts`, `src/lib/auth/requireUser.ts`, `src/lib/email/send.ts`, `src/lib/reports/changeStatus.ts`) must never be imported by a client component. Route handlers run on the Node.js runtime.
 - **Emails never block a status change.** `sendEmail()` never throws; failures are written to `emailLog`.
 - **No secrets in git.** Keys go in `.env.local`; `.env.example` lists the names. Ask before adding any dependency not in the plan.
-- Before finishing a change, run `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` (and `npm run test:rules` when `firestore.rules` changes).
+- Before finishing a change, run `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` (and `npm run test:rules` when `firestore.rules` changes, `npm run test:server` when a route or server module changes).

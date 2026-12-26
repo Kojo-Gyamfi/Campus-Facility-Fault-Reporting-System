@@ -83,7 +83,7 @@ Priority uses Must (required for the final demo), Should (planned, dropped only 
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
-| FR-05 | A student can submit a report with building, room or location, category and description. | Must |
+| FR-05 | A student who has verified their email address can submit a report with building, room or location, category and description, up to 10 reports in 24 hours. | Must |
 | FR-06 | The system gives each new report a unique reference number and the status Submitted. | Must |
 | FR-07 | A student can attach one photo to a report. | Could |
 
@@ -100,8 +100,8 @@ Priority uses Must (required for the final demo), Should (planned, dropped only 
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | FR-11 | An admin can view all reports and filter them by status, category, building and priority. | Must |
-| FR-12 | An admin can set a report’s priority to Low, Medium or High. | Must |
-| FR-13 | An admin can assign a report to a technician and reassign it later. | Must |
+| FR-12 | An admin can set a report’s priority to Low, Medium or High when assigning it, and change it until the job is resolved. | Must |
+| FR-13 | An admin can assign a report to a technician and reassign it later, including after work has started. | Must |
 | FR-14 | An admin can reject a report as invalid or duplicate, giving a reason. | Should |
 | FR-15 | An admin can view a summary of reports by status and category and the average time to resolve. | Could |
 
@@ -146,6 +146,7 @@ A report always has exactly one status. Closed and Rejected are final.
 | Submitted | Rejected | Admin | A reason is entered |
 | Assigned | Assigned | Admin | Reassignment to a different technician |
 | Assigned | In progress | Assigned technician | None |
+| In progress | Assigned | Admin | Reassignment to a different technician |
 | In progress | Resolved | Assigned technician | A resolution note is entered |
 | Resolved | Closed | Reporter or admin | None |
 | Resolved | Reopened | Reporter | A reason is entered |
@@ -330,7 +331,7 @@ Firestore stores data as documents grouped into collections. The class diagram i
 | updatedAt | timestamp | Set on every change |
 | resolvedAt | timestamp | Set when the status becomes Resolved; used for the summary |
 
-**reports/{reportId}/history** (one document per status change)
+**reports/{reportId}/history** (one document per status or priority change)
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -339,6 +340,7 @@ Firestore stores data as documents grouped into collections. The class diagram i
 | changedBy | text | users document ID |
 | changedByName | text | Copied from the user |
 | note | text | Reason, resolution note or assignment note |
+| change | text | priority when only the priority changed; otherwise absent |
 | changedAt | timestamp | Set by the server |
 
 **emailLog**
@@ -372,8 +374,9 @@ Firestore stores data as documents grouped into collections. The class diagram i
 
 | Route | Called by | Action |
 | --- | --- | --- |
-| POST /api/reports | Student | Validate the form, generate the reference number, create the report and first history entry, email the reporter |
+| POST /api/reports | Student | Validate the form, check the email address is verified and the daily limit, generate the reference number, create the report and first history entry, email the reporter |
 | POST /api/reports/\[id\]/assign | Admin | Set priority and technician, change status to Assigned, email reporter and technician |
+| POST /api/reports/\[id\]/priority | Admin | Change only the priority of an assigned or in-progress report and record it in the history |
 | POST /api/reports/\[id\]/reject | Admin | Change status to Rejected with a reason, email the reporter |
 | POST /api/reports/\[id\]/start | Assigned technician | Change status to In progress |
 | POST /api/reports/\[id\]/resolve | Assigned technician | Change status to Resolved with a resolution note, email the reporter |
@@ -468,6 +471,9 @@ These tests call the status rules module directly, so they need no database or n
 | AT-12 | Any user changes a Closed or Rejected report | Not allowed | Not run |
 | AT-13 | Admin changes Submitted to Rejected with an empty reason | Not allowed | Not run |
 | AT-14 | Report form with an empty description is validated | Validation error returned | Not run |
+| AT-15 | Admin changes In progress to Assigned with a different technician | Allowed | Not run |
+| AT-16 | Admin changes In progress to Assigned with the same technician, or none | Not allowed | Not run |
+| AT-17 | Admin changes only the priority | Allowed for Assigned and In progress; otherwise not allowed | Not run |
 
 ### 4.5 Manual test cases
 
@@ -498,6 +504,9 @@ These tests call the status rules module directly, so they need no database or n
 | MT-23 | NFR-05 | Assign a report while the email service key is disabled | Status still becomes Assigned; a failed entry appears in emailLog | Not run |
 | MT-24 | NFR-01 | Complete MT-06 on a phone 360 px wide | All fields and buttons are visible and usable without sideways scrolling | Not run |
 | MT-25 | NFR-03 | Signed out, open a report page by its address | Sign-in page is shown; no report data is visible | Not run |
+| MT-26 | FR-05 | Register a new account and open the report form before and after opening the link in the verification email | Before: a notice asks to verify the address. After: the form is shown and a report can be submitted | Not run |
+| MT-27 | FR-13 | As admin, reassign a job that is In progress to another technician | Status returns to Assigned; the new technician sees the job and the first no longer does | Not run |
+| MT-28 | FR-12 | As admin, change the priority of an assigned job | The new priority is shown; the status and technician stay the same; history entry added | Not run |
 
 ### 4.6 Usability trial
 
@@ -633,7 +642,7 @@ Goal: every Must test case passes and results are recorded. No new features are 
 
 | Task | Requirements | Owner | Estimate (hours) |
 | --- | --- | --- | --- |
-| Run manual tests MT-01 to MT-25 and record results | Section 4.5 | Tester and \[Member B\] | 6 |
+| Run manual tests MT-01 to MT-28 and record results | Section 4.5 | Tester and \[Member B\] | 6 |
 | Access rules testing as each role | Section 3.7 | Tester | 3 |
 | Usability trial with 3 to 5 students and one staff member | Section 4.6 | Whole team | 4 |
 | Fix defects, highest severity first | Section 4.7 | All developers | 10 |

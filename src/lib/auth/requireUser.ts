@@ -46,6 +46,22 @@ export async function verifyToken(request: Request): Promise<DecodedIdToken> {
 }
 
 /**
+ * The user's email address, once they have proved it is theirs. Otherwise a 403.
+ * Asks Firebase Authentication instead of trusting the ID token or the profile: the token
+ * can be up to an hour old, and the profile keeps the address typed when registering.
+ */
+export async function requireVerifiedEmail(uid: string): Promise<string> {
+  const account = await adminAuth().getUser(uid);
+  if (!account.email || !account.emailVerified) {
+    throw new ApiError(
+      403,
+      "Verify your email address before you submit a report. Open the link we emailed you, then try again.",
+    );
+  }
+  return account.email;
+}
+
+/**
  * Verifies the token and loads the user's profile.
  * Pass `roles` to allow only those roles (anyone else gets a 403).
  */

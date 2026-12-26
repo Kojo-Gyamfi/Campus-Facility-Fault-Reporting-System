@@ -36,10 +36,6 @@ const TECHNICIAN_NOTES: Partial<Record<Status, string>> = {
   reopened: "The student reopened this report. The facilities office will assign it again.",
 };
 
-const ADMIN_NOTES: Partial<Record<Status, string>> = {
-  in_progress: "The technician is working on this job.",
-};
-
 /** What happens next, for a viewer with no actions. Null when there is nothing to say. */
 function statusExplanation(report: ReportDoc, viewer: Actor): string | null {
   const final = FINAL_NOTES[report.status];
@@ -48,7 +44,6 @@ function statusExplanation(report: ReportDoc, viewer: Actor): string | null {
   if (viewer.role === "technician" && viewer.uid === report.technicianId) {
     return TECHNICIAN_NOTES[report.status] ?? null;
   }
-  if (viewer.role === "admin") return ADMIN_NOTES[report.status] ?? null;
   return null;
 }
 
@@ -165,7 +160,9 @@ export function ReportActions({ report, viewer }: { report: WithId<ReportDoc>; v
                 <p className="text-sm text-slate-700">
                   {actions.includes("reject")
                     ? "Set the priority and assign a technician, or reject this report."
-                    : "Assign this report to a technician."}
+                    : report.status === "reopened"
+                      ? "Assign this report to a technician."
+                      : "Change the priority, or move this job to a different technician."}
                 </p>
                 <ButtonLink href={`/admin/reports/${encodeURIComponent(report.id)}`} className="w-full sm:w-auto">
                   Manage this report

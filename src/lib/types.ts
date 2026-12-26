@@ -166,6 +166,8 @@ export interface HistoryEntryDoc {
   changedBy: string;
   changedByName: string;
   note: string;
+  /** Set only when the entry records a priority change, which leaves the status as it was. */
+  change?: "priority";
   changedAt: TimestampLike | null;
 }
 
@@ -196,6 +198,13 @@ export interface StatusChangeResult {
   id: string;
   reference: string;
   status: Status;
+}
+
+/** Returned by `POST /api/reports/[id]/priority`. */
+export interface PriorityChangeResult {
+  id: string;
+  reference: string;
+  priority: Priority;
 }
 
 /** Returned by `POST /api/reports`. */

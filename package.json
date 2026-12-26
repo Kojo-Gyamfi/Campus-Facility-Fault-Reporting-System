@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:rules": "firebase emulators:exec --only firestore --project demo-campus-fault \"vitest run --config vitest.rules.config.mts\"",
+    "test:server": "firebase emulators:exec --config firebase.server-tests.json --only auth,firestore --project demo-campus-fault-server \"vitest run --config vitest.server.config.mts\"",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-campus-fault",
     "seed": "node --env-file-if-exists=.env.local scripts/seed.mts",
     "seed:emulators": "node --env-file=.env.emulators scripts/seed.mts"

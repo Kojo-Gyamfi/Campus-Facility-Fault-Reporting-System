@@ -2,6 +2,7 @@
 //
 // This is the ONLY place the rules live. Server routes call canChange() before every
 // status change, and pages call allowedActions() to decide which buttons to show.
+// canSetPriority() decides when the priority may change without a status change.
 // The module is pure: no Firebase, no network, no dates.
 
 import {
@@ -9,6 +10,7 @@ import {
   STATUS_LABELS,
   isFinalStatus,
   type Action,
+  type Priority,
   type Role,
   type Status,
 } from "./types";
@@ -38,6 +40,8 @@ const TRANSITIONS: readonly Transition[] = [
   { from: "submitted", to: "rejected", action: "reject", who: "admin", requires: "note" },
   { from: "assigned", to: "assigned", action: "assign", who: "admin", requires: "differentTechnician" },
   { from: "assigned", to: "in_progress", action: "start", who: "assignedTechnician" },
+  // The technician may be unavailable after starting, so an admin can hand the job on.
+  { from: "in_progress", to: "assigned", action: "assign", who: "admin", requires: "differentTechnician" },
   { from: "in_progress", to: "resolved", action: "resolve", who: "assignedTechnician", requires: "note" },
   { from: "resolved", to: "closed", action: "close", who: "reporterOrAdmin" },
   { from: "resolved", to: "reopened", action: "reopen", who: "reporter", requires: "note" },
@@ -175,8 +179,8 @@ export function allowedActions(report: ReportState, actor: Actor): Action[] {
 
 /**
  * Statuses in which only the assigned technician can move a report on (start, resolve).
- * While a technician holds a report in one of these, their role must not change, or the
- * report would be stuck: nobody else may start or resolve it.
+ * While a technician holds a report in one of these, their role must not change: nobody
+ * else may start or resolve it until an admin reassigns it.
  */
 export const TECHNICIAN_HELD_STATUSES: readonly Status[] = [
   ...new Set(TRANSITIONS.filter((t) => t.who === "assignedTechnician").map((t) => t.from)),
@@ -185,4 +189,31 @@ export const TECHNICIAN_HELD_STATUSES: readonly Status[] = [
 /** True when a report in `status` still needs its assigned technician to act. */
 export function needsAssignedTechnician(status: unknown): boolean {
   return (TECHNICIAN_HELD_STATUSES as readonly unknown[]).includes(status);
+}
+
+/** Statuses in which the priority may change on its own. Otherwise it is set by assigning. */
+const PRIORITY_STATUSES: readonly Status[] = ["assigned", "in_progress"];
+
+/**
+ * Decides whether `actor` may change only the priority of `report`, leaving its status and
+ * technician as they are. Pass `priority` to also refuse a change to the current value.
+ */
+export function canSetPriority(
+  report: { status: Status; priority: Priority | null },
+  actor: Actor,
+  priority?: Priority,
+): Decision {
+  if (actor.role !== "admin") {
+    return { allowed: false, reason: "Only an admin can change the priority of this report." };
+  }
+  if (!PRIORITY_STATUSES.includes(report.status)) {
+    return {
+      allowed: false,
+      reason: `The priority cannot be changed while a report is ${STATUS_LABELS[report.status].toLowerCase()}.`,
+    };
+  }
+  if (priority !== undefined && priority === report.priority) {
+    return { allowed: false, reason: "This report already has that priority. Choose a different one." };
+  }
+  return { allowed: true };
 }

@@ -147,7 +147,7 @@ All timestamps are server timestamps.
 | createdAt, updatedAt | timestamp | |
 | resolvedAt | timestamp or null | Set when status becomes `resolved` |
 
-**`reports/{id}/history/{entryId}`**: `fromStatus` (Status or null), `toStatus`, `changedBy`, `changedByName`, `note` (string, may be empty), `changedAt`.
+**`reports/{id}/history/{entryId}`**: `fromStatus` (Status or null), `toStatus`, `changedBy`, `changedByName`, `note` (string, may be empty), `changedAt`. An entry for a priority change also has `change: 'priority'`, and its `fromStatus` equals its `toStatus`.
 
 **`emailLog/{id}`**: `reportId`, `recipient`, `template`, `outcome` (`'sent' | 'failed' | 'logged'`), `error` (string or null), `sentAt`.
 
@@ -164,12 +164,15 @@ Statuses: `submitted`, `assigned`, `in_progress`, `resolved`, `closed`, `reopene
 | submitted | rejected | admin | Non-empty reason |
 | assigned | assigned | admin | Reassign: a different `technicianId` |
 | assigned | in_progress | the assigned technician | |
+| in_progress | assigned | admin | Reassign: a different `technicianId` |
 | in_progress | resolved | the assigned technician | Non-empty resolution note |
 | resolved | closed | the reporter, or an admin | |
 | resolved | reopened | the reporter | Non-empty reason |
 | reopened | assigned | admin | `technicianId` given |
 
 Every other change is refused.
+
+An admin may also change only the priority while a report is `assigned` or `in_progress`. This is not a status change: the status and technician stay the same.
 
 ### `src/lib/statusRules.ts` contract
 
@@ -181,6 +184,7 @@ type Decision = { allowed: true } | { allowed: false; reason: string };
 
 canChange(report: ReportState, actor: Actor, input: ChangeInput): Decision
 allowedActions(report: ReportState, actor: Actor): Action[]
+canSetPriority(report: { status; priority }, actor: Actor, priority?: Priority): Decision
 // Action = 'assign' | 'reject' | 'start' | 'resolve' | 'close' | 'reopen'
 ```
 
@@ -199,8 +203,9 @@ Every route:
 | --- | --- | --- | --- |
 | `POST /api/users/register` | any signed-in user | `{ name }` | Creates `users/{uid}` with role `student` if it does not exist |
 | `POST /api/users/[id]/role` | admin | `{ role, trade? }` | Updates role. An admin cannot remove their own admin role |
-| `POST /api/reports` | student | `{ buildingId, location, category, description }` | Transaction: increment counter, create report (`submitted`), create first history entry. Then email `submitted` to the reporter. Returns `{ id, reference }` |
+| `POST /api/reports` | student | `{ buildingId, location, category, description }` | Transaction: increment counter, create report (`submitted`), create first history entry. Then email `submitted` to the reporter. Returns `{ id, reference }`. Refused with 403 until the student has verified their email address, and with 429 after 10 reports in 24 hours |
 | `POST /api/reports/[id]/assign` | admin | `{ technicianId, priority, note? }` | Status to `assigned`; sets priority and technician. Emails `assigned` to reporter and `jobAssigned` to technician |
+| `POST /api/reports/[id]/priority` | admin | `{ priority }` | Changes only the priority of an `assigned` or `in_progress` report and adds a history entry. No email |
 | `POST /api/reports/[id]/reject` | admin | `{ reason }` | Status to `rejected`. Emails `rejected` to reporter |
 | `POST /api/reports/[id]/start` | assigned technician | `{}` | Status to `in_progress` |
 | `POST /api/reports/[id]/resolve` | assigned technician | `{ note }` | Status to `resolved`; sets `resolvedAt`. Emails `resolved` to reporter |
@@ -236,7 +241,7 @@ Each body is plain text plus simple HTML: greeting, reference, building and loca
 
 - `users/{uid}`: a user can read their own document; an admin can read all. A user can update only the `name` field of their own document. No other browser writes.
 - `buildings`: any signed-in user can read. No browser writes.
-- `reports/{id}`: readable by the reporter, the assigned technician, or an admin. No browser writes.
+- `reports/{id}`: readable by the reporter, the assigned technician (while they still have the `technician` role), or an admin. No browser writes.
 - `reports/{id}/history`: readable by anyone who can read the parent report. No browser writes.
 - `emailLog`: admin read only. `counters`: no browser access.
 
@@ -347,6 +352,9 @@ Each phase ends with the checks in section 0, step 8.
 | AT-12 | Anyone: any change from closed or rejected | Refused |
 | AT-13 | Admin: submitted to rejected, empty reason | Refused |
 | AT-14 | Report form schema with empty description | Validation error |
+| AT-15 | Admin: in_progress to assigned, different technician | Allowed |
+| AT-16 | Admin: in_progress to assigned, same or no technician | Refused |
+| AT-17 | Admin: change only the priority | Allowed for assigned and in_progress; refused otherwise |
 
 Also test `allowedActions()` for each role on each status.
 

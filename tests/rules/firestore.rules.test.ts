@@ -28,11 +28,13 @@ const TECH_ELECTRICAL = "tech-electrical";
 const TECH_PLUMBING = "tech-plumbing";
 const STUDENT_A = "student-a";
 const STUDENT_B = "student-b";
+/** Was a technician, and is now a student. An old report still names them as its technician. */
+const FORMER_TECH = "former-tech";
 /** Signed in, but has no `users` document (for example registration never finished). */
 const NO_PROFILE = "no-profile";
 
-type Uid = typeof ADMIN | typeof TECH_ELECTRICAL | typeof TECH_PLUMBING | typeof STUDENT_A | typeof STUDENT_B | typeof NO_PROFILE;
-const SIGNED_IN: readonly Uid[] = [ADMIN, TECH_ELECTRICAL, TECH_PLUMBING, STUDENT_A, STUDENT_B, NO_PROFILE];
+type Uid = typeof ADMIN | typeof TECH_ELECTRICAL | typeof TECH_PLUMBING | typeof STUDENT_A | typeof STUDENT_B | typeof FORMER_TECH | typeof NO_PROFILE;
+const SIGNED_IN: readonly Uid[] = [ADMIN, TECH_ELECTRICAL, TECH_PLUMBING, STUDENT_A, STUDENT_B, FORMER_TECH, NO_PROFILE];
 /** One user of each role, for checks that must hold for everyone (including admins). */
 const ONE_PER_ROLE: readonly Uid[] = [STUDENT_A, TECH_ELECTRICAL, ADMIN];
 
@@ -43,14 +45,18 @@ const REPORT_A_NEW = "report-a-new";
 /** Student B's report, assigned to the plumber. */
 const REPORT_B_ASSIGNED = "report-b-assigned";
 
-type ReportId = typeof REPORT_A_ASSIGNED | typeof REPORT_A_NEW | typeof REPORT_B_ASSIGNED;
-const REPORTS: readonly ReportId[] = [REPORT_A_ASSIGNED, REPORT_A_NEW, REPORT_B_ASSIGNED];
+/** Student B's closed report, fixed by someone who is no longer a technician. */
+const REPORT_B_CLOSED = "report-b-closed";
+
+type ReportId = typeof REPORT_A_ASSIGNED | typeof REPORT_A_NEW | typeof REPORT_B_ASSIGNED | typeof REPORT_B_CLOSED;
+const REPORTS: readonly ReportId[] = [REPORT_A_ASSIGNED, REPORT_A_NEW, REPORT_B_ASSIGNED, REPORT_B_CLOSED];
 
 /** Who may read each report (and therefore its history). */
 const REPORT_READERS: Record<ReportId, readonly Uid[]> = {
   [REPORT_A_ASSIGNED]: [STUDENT_A, TECH_ELECTRICAL, ADMIN],
   [REPORT_A_NEW]: [STUDENT_A, ADMIN],
   [REPORT_B_ASSIGNED]: [STUDENT_B, TECH_PLUMBING, ADMIN],
+  [REPORT_B_CLOSED]: [STUDENT_B, ADMIN],
 };
 
 const at = (iso: string) => new Date(iso);
@@ -103,6 +109,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   [`users/${TECH_PLUMBING}`]: user("Ama Plumber", "technician", "plumbing"),
   [`users/${STUDENT_A}`]: user("Abena Mensah", "student"),
   [`users/${STUDENT_B}`]: user("Kwame Owusu", "student"),
+  [`users/${FORMER_TECH}`]: user("Yaw Former", "student"),
 
   "buildings/volta-hall": { name: "Volta Hall (Hostel)", type: "hostel", active: true },
   "buildings/science-lecture-block": { name: "Science Lecture Block", type: "lecture_block", active: true },
@@ -118,6 +125,11 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     "FLT-0003", STUDENT_B, TECH_PLUMBING, "in_progress", "2026-02-03T09:00:00Z", "2026-02-03T11:00:00Z",
   ),
 
+  [`reports/${REPORT_B_CLOSED}`]: report(
+    "FLT-0004", STUDENT_B, FORMER_TECH, "closed", "2026-01-20T09:00:00Z", "2026-01-21T09:00:00Z",
+  ),
+
+  [`reports/${REPORT_B_CLOSED}/history/h1`]: historyEntry(null, "submitted", STUDENT_B, "2026-01-20T09:00:00Z"),
   [`reports/${REPORT_A_ASSIGNED}/history/h1`]: historyEntry(null, "submitted", STUDENT_A, "2026-02-01T09:00:00Z"),
   [`reports/${REPORT_A_ASSIGNED}/history/h2`]: historyEntry("submitted", "assigned", ADMIN, "2026-02-01T10:00:00Z"),
   [`reports/${REPORT_A_NEW}/history/h1`]: historyEntry(null, "submitted", STUDENT_A, "2026-02-02T09:00:00Z"),
@@ -243,7 +255,7 @@ describe("users", () => {
 
   it("an admin can list all users and query technicians", async () => {
     const all = await assertSucceeds(as(ADMIN).collection("users").get());
-    expect(all.size).toBe(5);
+    expect(all.size).toBe(6);
 
     const technicians = await assertSucceeds(
       as(ADMIN).collection("users").where("role", "==", "technician").get(),
@@ -432,9 +444,19 @@ describe("reports: page queries", () => {
     await assertFails(as(TECH_ELECTRICAL).collection("reports").orderBy("createdAt", "desc").get());
   });
 
+  it("a former technician cannot query the jobs they used to hold", async () => {
+    await assertFails(
+      as(FORMER_TECH)
+        .collection("reports")
+        .where("technicianId", "==", FORMER_TECH)
+        .orderBy("updatedAt", "desc")
+        .get(),
+    );
+  });
+
   it("an admin can list all reports, newest first", async () => {
     const all = await assertSucceeds(as(ADMIN).collection("reports").orderBy("createdAt", "desc").get());
-    expect(all.docs.map((d) => d.id)).toEqual([REPORT_B_ASSIGNED, REPORT_A_NEW, REPORT_A_ASSIGNED]);
+    expect(all.docs.map((d) => d.id)).toEqual([REPORT_B_ASSIGNED, REPORT_A_NEW, REPORT_A_ASSIGNED, REPORT_B_CLOSED]);
   });
 });
 

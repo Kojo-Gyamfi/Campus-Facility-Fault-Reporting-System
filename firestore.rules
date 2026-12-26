@@ -48,12 +48,13 @@ service cloud.firestore {
     }
 
     // The reporter, the assigned technician or an admin. The field checks come first so
-    // that list queries filtered on reporterId or technicianId are allowed without a
-    // profile lookup, and so admins are only looked up when needed.
+    // that list queries filtered on reporterId are allowed without a
+    // profile lookup, and so admins are only looked up when needed. A technician must still
+    // have the technician role: someone who has changed role loses access to old jobs.
     function canReadReport(report) {
       return signedIn() && (
         report.reporterId == request.auth.uid
-        || report.technicianId == request.auth.uid
+        || (report.technicianId == request.auth.uid && hasRole('technician'))
         || isAdmin()
       );
     }

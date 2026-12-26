@@ -6,6 +6,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
+import { VerifyEmailNotice, useEmailVerified } from "@/components/auth/EmailVerification";
 import { EmptyState, ErrorState, LoadingState } from "@/components/PageState";
 import { RoleGuard } from "@/components/RoleGuard";
 import { Alert } from "@/components/ui/Alert";
@@ -56,9 +57,11 @@ export default function NewReportPage() {
 }
 
 function NewReport() {
+  const { verified, check, email } = useEmailVerified();
   const { data, loading, error } = useBuildings(true);
   const buildings = useMemo(() => [...data].sort((a, b) => a.name.localeCompare(b.name)), [data]);
 
+  if (!verified) return <VerifyEmailNotice email={email} check={check} className="max-w-2xl" />;
   if (loading) return <LoadingState label="Loading buildings…" />;
   if (error) return <ErrorState title="We could not load the list of buildings" message={error} />;
   if (buildings.length === 0) {

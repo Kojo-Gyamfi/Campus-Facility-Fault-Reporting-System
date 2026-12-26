@@ -175,25 +175,27 @@ The app needs a host that runs Next.js server routes on Node.js. **Vercel's free
 
 Other free options also work, for example Render or Railway web services (`npm run build`, then `npm start`). Firebase App Hosting needs the paid Blaze plan.
 
-**Check:** open the live URL on a phone, register a new account, and submit a report.
+**Check:** open the live URL on a phone, register a new account, open the link in the verification email, and submit a report.
 
 ---
 
 ## Step 8. Test, then update the documents (week 8)
 
-1. Run the manual test cases **MT-01 to MT-25** (docs §4.5) on one Android phone, one iPhone and a laptop, and record the results.
+1. Run the manual test cases **MT-01 to MT-28** (docs §4.5) on one Android phone, one iPhone and a laptop, and record the results.
    - `README.md` lists what was already checked automatically.
    - The 360 px checks (MT-24) need a real phone or browser dev tools.
-2. Record the automated results: `npm test` (unit tests including AT-01 to AT-14) and `npm run test:rules` (access rules).
+2. Record the automated results: `npm test` (unit tests including AT-01 to AT-17), `npm run test:rules` (access rules) and `npm run test:server` (API routes).
 3. Run the usability trial (docs §4.6).
 4. **Update the SRS and design document** where the build differs or the placeholders are now decided:
    - §1.11 and §3.7: buildings are created by the seed script and edited in the Firebase console. There is no admin buildings page and no browser writes to buildings.
    - §3.3 `emailLog.outcome`: add `logged`, used when `EMAIL_MODE=log`.
    - FR-07 (photo upload, "Could"): not built.
    - §3.2: fill in hosting (for example Vercel), the email provider (from Step 5) and the test runner (**Vitest**, plus `@firebase/rules-unit-testing` for the access rules).
-   - §4.4: AT-01 to AT-14 are in `src/lib/statusRules.test.ts` and `src/lib/validation.test.ts`.
+   - §4.4: AT-01 to AT-17 are in `src/lib/statusRules.test.ts` and `src/lib/validation.test.ts`.
    - Fill in course, group, member names and the interview findings.
-5. **Decide on email verification** (team decision, not built). Firebase does not check that a new account owns its email address. Someone could therefore register with another person's address, and that person would then receive the app's notification emails, which include the location text the registrant typed. The plan does not ask for verification. If you want it, the usual fix is to call Firebase's `sendEmailVerification` after registering, and to have `POST /api/reports` refuse tokens whose `email_verified` is false (seeded accounts would then need `emailVerified: true`). Record the decision in the SRS either way.
+5. **Review two limits on submitting reports**, added after a code review so the app cannot be used to send unwanted email. Both are in the SRS (FR-05).
+   - A student must verify their email address first. Firebase sends that email itself, so it works before Step 5. Check that it reaches your campus inboxes and not the spam folder, because a student cannot report a fault without it. Allow for this step in the usability trial (NFR-01).
+   - A student can submit 10 reports in 24 hours. To change the number, edit `LIMITS.reportsPerDay` in `src/lib/validation.ts`.
 
 ---
 
@@ -205,6 +207,7 @@ Other free options also work, for example Render or Railway web services (`npm r
 | Run locally with emulators only | `npm run emulators`, then `npm run seed:emulators`, then `npm run dev:emulators` |
 | Unit tests | `npm test` |
 | Access-rules tests (needs Java) | `npm run test:rules` |
+| API route tests (needs Java) | `npm run test:server` |
 | All CI checks | `npm run lint && npm run typecheck && npm test && npm run build` |
 | Load demo data into your project | `npm run seed` (needs `SEED_DEMO_PASSWORD`) |
 | Change the demo accounts' password | new `SEED_DEMO_PASSWORD`, then `npm run seed -- --reset-passwords` |

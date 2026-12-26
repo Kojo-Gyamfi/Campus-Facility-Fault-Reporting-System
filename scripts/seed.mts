@@ -281,7 +281,9 @@ async function seedAccount(
 
   const existing = await findUser(auth, email);
   if (!existing) {
-    const user = await auth.createUser({ email, password, displayName: account.name, emailVerified: false });
+    // Verified from the start: students need a verified address to submit reports, and
+    // @campus-fault.test addresses cannot receive the verification email.
+    const user = await auth.createUser({ email, password, displayName: account.name, emailVerified: true });
     await db.collection("users").doc(user.uid).set(profileData(account, email, true), { merge: true });
     log("new account", "profile created", account.role);
     return { role: account.role, name: account.name, email, password, created: true, warning: null };

@@ -7,6 +7,7 @@ import {
   fieldErrors,
   firstError,
   isDocId,
+  prioritySchema,
   registerSchema,
   rejectSchema,
   reopenSchema,
@@ -28,6 +29,17 @@ function errorsOf(result: ParseResult) {
   if (result.success) throw new Error("Expected validation to fail, but it passed.");
   return fieldErrors(result.error);
 }
+
+describe("prioritySchema", () => {
+  it("accepts the three priorities and nothing else", () => {
+    for (const priority of ["low", "medium", "high"]) {
+      expect(prioritySchema.safeParse({ priority }).success).toBe(true);
+    }
+    for (const priority of ["", "urgent", null, undefined]) {
+      expect(errorsOf(prioritySchema.safeParse({ priority })).priority?.[0]).toBe("Choose a priority.");
+    }
+  });
+});
 
 describe("reportCreateSchema", () => {
   it("AT-14: an empty description is a validation error", () => {

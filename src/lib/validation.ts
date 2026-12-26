@@ -10,6 +10,8 @@ export const LIMITS = {
   descriptionMin: 10,
   descriptionMax: 500,
   noteMax: 500,
+  /** Reports one student may submit in any 24 hours. */
+  reportsPerDay: 10,
 } as const;
 
 function text(requiredMessage: string, max: number, tooLongMessage: string) {
@@ -88,6 +90,11 @@ export const assignSchema = z.object({
     .optional(),
 });
 
+/** `POST /api/reports/[id]/priority` */
+export const prioritySchema = z.object({
+  priority: z.enum(PRIORITIES, { error: "Choose a priority." }),
+});
+
 /** `POST /api/reports/[id]/reject` */
 export const rejectSchema = z.object({
   reason: reasonText("Enter a reason for rejecting this report."),
@@ -110,6 +117,7 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type RoleChangeInput = z.infer<typeof roleChangeSchema>;
 export type ReportCreateInput = z.infer<typeof reportCreateSchema>;
 export type AssignInput = z.infer<typeof assignSchema>;
+export type PriorityInput = z.infer<typeof prioritySchema>;
 export type RejectInput = z.infer<typeof rejectSchema>;
 export type ResolveInput = z.infer<typeof resolveSchema>;
 export type ReopenInput = z.infer<typeof reopenSchema>;

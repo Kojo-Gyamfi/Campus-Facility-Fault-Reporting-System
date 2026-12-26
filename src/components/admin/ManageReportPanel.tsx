@@ -1,7 +1,7 @@
 "use client";
 
-// The admin's actions on one report (FR-12 to FR-14, FR-10). Only the actions that
-// allowedActions() returns are shown; the server checks the same rules again.
+// The admin's actions on one report (FR-12 to FR-14, FR-10). Only what allowedActions()
+// and canSetPriority() permit is shown; the server checks the same rules again.
 
 import Link from "next/link";
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -10,24 +10,29 @@ import { Button } from "@/components/ui/Button";
 import { SelectField, TextAreaField } from "@/components/ui/Field";
 import { ApiClientError, apiPost } from "@/lib/api/client";
 import type { LiveListState } from "@/lib/data/live";
-import { allowedActions } from "@/lib/statusRules";
+import { allowedActions, canSetPriority } from "@/lib/statusRules";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
   type Action,
   type FieldErrors,
+  type Priority,
+  type PriorityChangeResult,
   type ReportDoc,
   type StatusChangeResult,
   type UserDoc,
   type WithId,
 } from "@/lib/types";
-import { LIMITS, assignSchema, fieldErrors, firstError, rejectSchema } from "@/lib/validation";
+import { LIMITS, assignSchema, fieldErrors, firstError, prioritySchema, rejectSchema } from "@/lib/validation";
 import { technicianOptions } from "./userList";
 
 type Report = WithId<ReportDoc>;
 
+/** The last part of the route: a status action, or a change of priority only. */
+type PanelAction = Action | "priority";
+
 /** Sends one action. Resolves with the error to show, or null when it worked (or was a repeat click). */
-type Submit = (action: Action, body: object, successMessage: string) => Promise<ApiClientError | null>;
+type Submit = (action: PanelAction, body: object, successMessage: string) => Promise<ApiClientError | null>;
 
 interface FormProps {
   report: Report;
@@ -46,6 +51,22 @@ interface FormErrors {
 
 const NO_ERRORS: FormErrors = { message: null, fields: {} };
 
+/** True when a technician already holds the job, so assigning means choosing someone else. */
+function isReassign(report: Report): boolean {
+  return report.status === "assigned" || report.status === "in_progress";
+}
+
+function assignDescription(report: Report): string {
+  switch (report.status) {
+    case "in_progress":
+      return "Work has started. If the technician cannot finish, move the job to someone else. It goes back to Assigned until they start.";
+    case "assigned":
+      return "Move this job to a different technician. You can also change the priority.";
+    default:
+      return "Set the priority and choose a technician. The reporter and the technician are emailed.";
+  }
+}
+
 function fromApiError(error: ApiClientError): FormErrors {
   return { message: error.message, fields: error.fieldErrors ?? {} };
 }
@@ -60,6 +81,61 @@ function Section({ title, description, children }: { title: string; description:
   );
 }
 
+/** High first, the order admins scan for. */
+function PriorityOptions() {
+  return [...PRIORITIES].reverse().map((value) => (
+    <option key={value} value={value}>
+      {PRIORITY_LABELS[value]}
+    </option>
+  ));
+}
+
+function PriorityForm({ report, busy, sending, submit }: FormProps) {
+  const [priority, setPriority] = useState<string>(report.priority ?? "");
+  const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+
+    const parsed = prioritySchema.safeParse({ priority });
+    if (!parsed.success) {
+      setErrors({ message: null, fields: fieldErrors(parsed.error) });
+      return;
+    }
+    setErrors(NO_ERRORS);
+
+    const label = PRIORITY_LABELS[parsed.data.priority as Priority].toLowerCase();
+    const error = await submit("priority", parsed.data, `${report.reference} now has ${label} priority.`);
+    if (error) setErrors(fromApiError(error));
+  }
+
+  return (
+    <form noValidate onSubmit={handleSubmit} className="space-y-4">
+      {errors.message && <Alert tone="error">{errors.message}</Alert>}
+      <SelectField
+        label="Current priority"
+        required
+        value={priority}
+        onChange={(event) => setPriority(event.target.value)}
+        error={firstError(errors.fields, "priority")}
+      >
+        {report.priority === null && <option value="">Choose a priority</option>}
+        <PriorityOptions />
+      </SelectField>
+      <Button
+        type="submit"
+        variant="secondary"
+        loading={sending}
+        disabled={busy || priority === (report.priority ?? "")}
+        className="w-full sm:w-auto"
+      >
+        Change priority
+      </Button>
+    </form>
+  );
+}
+
 function AssignForm({
   report,
   busy,
@@ -67,7 +143,7 @@ function AssignForm({
   submit,
   technicians,
 }: FormProps & { technicians: LiveListState<UserDoc> }) {
-  const reassign = report.status === "assigned";
+  const reassign = isReassign(report);
   const [priority, setPriority] = useState<string>(report.priority ?? "");
   const [technicianId, setTechnicianId] = useState("");
   const [note, setNote] = useState("");
@@ -141,11 +217,7 @@ function AssignForm({
         error={firstError(errors.fields, "priority")}
       >
         <option value="">Choose a priority</option>
-        {[...PRIORITIES].reverse().map((value) => (
-          <option key={value} value={value}>
-            {PRIORITY_LABELS[value]}
-          </option>
-        ))}
+        <PriorityOptions />
       </SelectField>
 
       <SelectField
@@ -248,8 +320,6 @@ function CloseAction({ report, busy, sending, submit }: FormProps) {
 /** Who acts next when the admin has nothing to do. */
 function nextStep(report: Report): string {
   switch (report.status) {
-    case "in_progress":
-      return `${report.technicianName ?? "The technician"} is working on this report and will mark it resolved when the work is done.`;
     case "closed":
       return "This report is closed. No further changes can be made.";
     case "rejected":
@@ -269,7 +339,8 @@ export function ManageReportPanel({
   technicians: LiveListState<UserDoc>;
 }) {
   const actions = allowedActions(report, { uid: adminUid, role: "admin" });
-  const [sending, setSending] = useState<Action | null>(null);
+  const showPriority = canSetPriority(report, { uid: adminUid, role: "admin" }).allowed;
+  const [sending, setSending] = useState<PanelAction | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const inFlight = useRef(false);
 
@@ -279,7 +350,7 @@ export function ManageReportPanel({
     setSending(action);
     setNotice(null);
     try {
-      await apiPost<StatusChangeResult>(`/api/reports/${encodeURIComponent(report.id)}/${action}`, body);
+      await apiPost<StatusChangeResult | PriorityChangeResult>(`/api/reports/${encodeURIComponent(report.id)}/${action}`, body);
       setNotice(successMessage);
       return null;
     } catch (error) {
@@ -313,14 +384,16 @@ export function ManageReportPanel({
         <p className="mt-3 text-sm text-slate-700">{nextStep(report)}</p>
       ) : (
         <div className="mt-4 space-y-5">
+          {showPriority && (
+            <Section title="Priority" description="Change the priority without changing the technician.">
+              <PriorityForm key={report.priority ?? ""} {...formProps} sending={sending === "priority"} />
+            </Section>
+          )}
+
           {actions.includes("assign") && (
             <Section
-              title={report.status === "assigned" ? "Reassign" : "Assign a technician"}
-              description={
-                report.status === "assigned"
-                  ? "Move this job to a different technician. You can also change the priority."
-                  : "Set the priority and choose a technician. The reporter and the technician are emailed."
-              }
+              title={isReassign(report) ? "Reassign" : "Assign a technician"}
+              description={assignDescription(report)}
             >
               {/* A new key after each change resets the form to the report's new values. */}
               <AssignForm

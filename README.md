@@ -29,7 +29,7 @@ Sign in with a demo account. The emulator password is `CampusDemo2026!`; the see
 | Technician (plumbing) | `tech.plumbing@campus-fault.test` | `/jobs` |
 | Student | `student1@campus-fault.test`, `student2@…`, `student3@…` | `/reports` |
 
-In emulator mode, emails are printed in the terminal running the app, not sent. Emulator data is lost when the emulators stop; run the seed again after restarting them.
+In emulator mode, emails are printed in the terminal running the app, not sent. If you register a new account, the link to verify its email address is printed in the terminal running the **emulators** (the demo accounts are already verified). Emulator data is lost when the emulators stop; run the seed again after restarting them.
 
 ## Running with your Firebase project
 
@@ -67,12 +67,13 @@ Copy `.env.example` to `.env.local`. Never commit `.env.local`.
 | `npm run build` / `npm start` | Production build / serve it |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | `next typegen` + `tsc --noEmit` |
-| `npm test` | Unit tests (Vitest): status rules AT-01 to AT-14, validation, email templates, helpers |
+| `npm test` | Unit tests (Vitest): status rules AT-01 to AT-17, validation, email templates, helpers |
 | `npm run test:rules` | Firestore access-rules tests in the emulator (needs Java and the Firebase CLI) |
+| `npm run test:server` | API route, status change and email tests in the Auth and Firestore emulators (needs Java and the Firebase CLI). Uses its own ports, so it can run at the same time as `test:rules` |
 | `npm run emulators` | Start the Auth and Firestore emulators |
 | `npm run seed` / `npm run seed:emulators` | Load buildings and demo accounts into your project / the emulators. Options after `--`: `--reset-passwords`, `--force-roles` |
 
-CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests and build on every push and pull request. Run `npm run test:rules` yourself whenever `firestore.rules` changes.
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, build, access-rules tests and server tests on every push and pull request.
 
 ## How it works
 
@@ -85,12 +86,15 @@ Browser (React pages)                     Server (Next.js route handlers, Node.j
 ```
 
 - **Status rules:** the lifecycle in `src/lib/statusRules.ts` is the only place the rules live. Routes call `canChange()`; pages call `allowedActions()` to decide which buttons to show. It is pure TypeScript and fully unit-tested.
+- **Email verification:** a student must open the link sent when they register before they can submit a report. The server asks Firebase Authentication each time, so it applies at once. Reports store that verified address.
+- **Report limit:** a student can submit 10 reports in 24 hours (`LIMITS.reportsPerDay` in `src/lib/validation.ts`).
+- **Priority:** set when a report is assigned. While it is assigned or in progress, an admin can also change it alone (`POST /api/reports/[id]/priority`).
 - **Status changes:** every status change goes through `src/lib/reports/changeStatus.ts`. One Firestore transaction reads the report, checks the rules, updates the report and adds the history entry. Emails are sent after the commit.
 - **Report references:** `FLT-0001`, `FLT-0002` and so on come from `counters/reports`, incremented in the same transaction that creates the report, so two reports never share a number.
 - **Emails:** `src/lib/email/send.ts` never throws. Every attempt is written to `emailLog` with outcome `sent`, `failed` or `logged`. A failed email never blocks or undoes a status change (NFR-05).
 - **Roles:** an admin changes roles on the Users page (`POST /api/users/[id]/role`). An admin cannot remove their own admin role. A technician's role cannot change while they hold an assigned or in-progress job (409, naming the jobs), because only they could move those jobs on.
 - **IDs:** every document ID taken from a URL or request body is checked by `isDocId()` in `src/lib/validation.ts` before use, so an ID like `abc%2F` cannot point at a different document.
-- **Access:** `firestore.rules`. Students read only their own reports, technicians only reports assigned to them, admins everything. The browser can write nothing except the `name` field on its own profile. Roles are read from `users/{uid}` on every request, so a role change applies at once.
+- **Access:** `firestore.rules`. Students read only their own reports, technicians only reports assigned to them (and only while they are technicians), admins everything. The browser can write nothing except the `name` field on its own profile. Roles are read from `users/{uid}` on every request, so a role change applies at once.
 
 ### Report lifecycle
 
@@ -100,6 +104,7 @@ Browser (React pages)                     Server (Next.js route handlers, Node.j
 | Submitted | Assigned | Admin | A user with the technician role is chosen; a priority is set |
 | Submitted | Rejected | Admin | Reason |
 | Assigned | Assigned | Admin | Reassign to a different technician |
+| In progress | Assigned | Admin | Reassign to a different technician, who must start the job |
 | Assigned | In progress | Assigned technician | |
 | In progress | Resolved | Assigned technician | Resolution note |
 | Resolved | Closed | Reporter or admin | |
@@ -116,7 +121,7 @@ src/app/                 Pages and API routes (App Router)
   reports/               Student: list, new report form, report detail (shared by all roles)
   jobs/                  Technician job list
   admin/                 Dashboard, manage report, users, summary
-  api/                   reports (create + 6 status routes), users (register, role)
+  api/                   reports (create, priority + 6 status routes), users (register, role)
 src/components/          UI: nav, role guard, badges, page states, forms; admin/, auth/, jobs/, report/
 src/lib/                 types, statusRules, validation, navigation, format
   firebase/              client.ts (browser), admin.ts (server only)
@@ -128,13 +133,15 @@ scripts/seed.mts         Buildings + demo accounts (safe to rerun)
 scripts/dev-emulators.mjs  Starts `next dev` with .env.emulators
 firestore.rules, firestore.indexes.json, firebase.json
 tests/rules/             Access-rules tests (emulator)
+tests/server/            API route tests (emulators; firebase.server-tests.json)
 ```
 
 ## Testing
 
-- **Unit tests** (`npm test`): AT-01 to AT-14 from the test plan, plus `allowedActions()` for every role and status, the validation limits, email templates and page helpers.
+- **Unit tests** (`npm test`): AT-01 to AT-17 from the test plan, plus `allowedActions()` for every role and status, the validation limits, email templates and page helpers.
 - **Access rules** (`npm run test:rules`): every rule in `firestore.rules` for each role, including the exact queries the pages run.
-- **Manual tests**: MT-01 to MT-25 in `docs/` §4.5. Run them on a phone-sized screen (360 px).
+- **Server** (`npm run test:server`): every API route with real sign-in tokens, `changeStatus()`, the email log, and SMTP success and failure.
+- **Manual tests**: MT-01 to MT-28 in `docs/` §4.5. Run them on a phone-sized screen (360 px).
 
 ### What was verified while building
 

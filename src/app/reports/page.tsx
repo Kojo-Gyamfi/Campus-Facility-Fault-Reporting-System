@@ -3,6 +3,7 @@
 // Student: my reports, newest first (FR-08). The query only asks for reports with
 // reporterId == the student's uid, which is also what firestore.rules allows.
 
+import { VerifyEmailNotice, useEmailVerified } from "@/components/auth/EmailVerification";
 import { EmptyState, ErrorState, LoadingState } from "@/components/PageState";
 import { ReportListItem } from "@/components/report/ReportListItem";
 import { RoleGuard } from "@/components/RoleGuard";
@@ -23,9 +24,15 @@ export default function MyReportsPage() {
           </ButtonLink>
         }
       />
+      <VerifyEmailBanner />
       <MyReportList />
     </RoleGuard>
   );
+}
+
+function VerifyEmailBanner() {
+  const { verified, check, email } = useEmailVerified();
+  return verified ? null : <VerifyEmailNotice email={email} check={check} className="mb-6" />;
 }
 
 function MyReportList() {

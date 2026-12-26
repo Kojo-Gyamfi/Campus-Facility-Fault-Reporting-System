@@ -48,7 +48,11 @@ export function HistoryTimeline({
                 {entry.fromStatus && entry.fromStatus !== entry.toStatus && (
                   <span className="text-xs text-slate-500">from {STATUS_LABELS[entry.fromStatus]}</span>
                 )}
-                {entry.fromStatus === entry.toStatus && <span className="text-xs text-slate-500">reassigned</span>}
+                {entry.fromStatus === entry.toStatus && (
+                  <span className="text-xs text-slate-500">
+                    {entry.change === "priority" ? "priority changed" : "reassigned"}
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-sm text-slate-700">
                 <span className="font-medium text-slate-900">{entry.changedByName}</span>
