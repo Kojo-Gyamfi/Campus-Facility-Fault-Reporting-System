@@ -1,0 +1,44 @@
+{
+  "name": "campus-fault-reporting",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Campus Facility Fault Reporting System: students report faults, admins assign them, technicians fix them.",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "dev:emulators": "node scripts/dev-emulators.mjs",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-campus-fault \"vitest run --config vitest.rules.config.mts\"",
+    "emulators": "firebase emulators:start --only auth,firestore --project demo-campus-fault",
+    "seed": "node --env-file-if-exists=.env.local scripts/seed.mts",
+    "seed:emulators": "node --env-file=.env.emulators scripts/seed.mts"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "next": "16.5.3",
+    "nodemailer": "^10.6.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}

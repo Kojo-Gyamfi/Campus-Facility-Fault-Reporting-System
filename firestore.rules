@@ -1,0 +1,122 @@
+rules_version = '2';
+
+// Access rules for the Campus Facility Fault Reporting System (IMPLEMENTATION_PLAN.md section 8).
+//
+// The browser only ever READS, with one exception: a user may change the `name` on their
+// own profile. Every other write (reports, history, emailLog, counters, roles, buildings)
+// is made by the server routes with the Firebase Admin SDK, which bypasses these rules.
+// Buildings are maintained by `npm run seed` and the Firebase console.
+//
+// Role checks read the caller's `users/{uid}` document. A signed-in user without a
+// profile document has no role, so every role check is false and the request is denied.
+//
+// The page queries in src/lib/data/live.ts are written to match these rules:
+//   student     reports where reporterId == uid, ordered by createdAt desc
+//   technician  reports where technicianId == uid, ordered by updatedAt desc
+//   admin       all reports, all users, users where role == 'technician'
+//   signed in   buildings where active == true
+//   any reader  reports/{id}/history ordered by changedAt asc
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    // exists() first, so a missing profile gives false instead of an error.
+    function hasRole(role) {
+      return signedIn()
+        && exists(profilePath())
+        && get(profilePath()).data.get('role', '') == role;
+    }
+
+    function isAdmin() {
+      return hasRole('admin');
+    }
+
+    // The reporter, the assigned technician or an admin. The field checks come first so
+    // that list queries filtered on reporterId or technicianId are allowed without a
+    // profile lookup, and so admins are only looked up when needed.
+    function canReadReport(report) {
+      return signedIn() && (
+        report.reporterId == request.auth.uid
+        || report.technicianId == request.auth.uid
+        || isAdmin()
+      );
+    }
+
+    // ---------------------------------------------------------------------------------
+    // users/{uid}: own document, or all for an admin. Only the own `name` is writable.
+    // Profiles are created by POST /api/users/register and roles changed by
+    // POST /api/users/[id]/role, never by the browser.
+    // ---------------------------------------------------------------------------------
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && request.resource.data.name is string
+        && request.resource.data.name.trim().size() > 0
+        && request.resource.data.name.size() <= 80;
+
+      allow create, delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // buildings/{id}: readable by anyone signed in. No browser writes, not even for admins.
+    // ---------------------------------------------------------------------------------
+    match /buildings/{buildingId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // reports/{id}: the reporter, the assigned technician or an admin. Server writes only.
+    // ---------------------------------------------------------------------------------
+    match /reports/{reportId} {
+      allow read: if canReadReport(resource.data);
+      allow write: if false;
+
+      // History is readable by exactly the people who can read the parent report.
+      match /history/{entryId} {
+        allow read: if signedIn()
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && canReadReport(get(/databases/$(database)/documents/reports/$(reportId)).data);
+        allow write: if false;
+      }
+    }
+
+    // ---------------------------------------------------------------------------------
+    // emailLog/{id}: admins may read. Written only by the server.
+    // ---------------------------------------------------------------------------------
+    match /emailLog/{entryId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // counters/{id}: the report reference counter. No browser access at all.
+    // ---------------------------------------------------------------------------------
+    match /counters/{counterId} {
+      allow read, write: if false;
+    }
+
+    // Everything else is denied. (Rules deny by default; this makes it explicit.)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
